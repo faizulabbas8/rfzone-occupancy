@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RF-Zone Recorder</title><link rel="stylesheet" href="/common.css"></head><body>
+<div class="wrap">
+<h1>Training</h1>
+<style>
+#sBanner{padding:14px 16px;border-radius:12px;font-weight:700;font-size:18px;background:var(--s2)}
+#sBanner small{display:block;font-weight:500;font-size:13px;color:var(--tx2);margin-top:2px}
+#sBanner.ok{background:var(--good-bg)}#sBanner.wait{background:var(--warn-bg)}#sBanner.bad{background:var(--bad-bg)}
+#tiles{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));margin:12px 0}
+.tile{border:2px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:4px}
+.tile.ok{border-color:var(--good)}.tile b{font-size:15px}.tile .st{font-weight:700}.tile button{margin-top:6px;align-self:flex-start;padding:5px 12px}
+#setup details{margin-top:10px}#setup summary{cursor:pointer;font-weight:600}
+#toasts{position:fixed;right:16px;bottom:16px;z-index:50;display:flex;flex-direction:column;gap:8px;max-width:calc(100vw - 32px)}
+.toast{background:var(--s1);border:2px solid var(--good);border-radius:12px;padding:12px 16px;font-weight:700;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.toast.bad{border-color:var(--bad)}
+#stop:disabled,#msg:empty{display:none}
+</style>
+<div id="toasts" role="status" aria-live="polite"></div>
+<div class="card" style="margin-bottom:14px" id="setup">
+  <div class="row" style="justify-content:space-between;flex-wrap:wrap;margin-bottom:10px"><h3 style="margin:0">Sensors</h3>
+    <label style="white-space:nowrap">Slaves <select id="cCount" style="width:auto"><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label></div>
+  <div id="sBanner">Checking…</div>
+  
+  <div class="mut" id="cMsg"></div>
+  <div id="tiles"></div>
+  <div class="mut" id="nodeMsg"></div>
+  <details><summary>Wi-Fi settings <span class="chip" id="wfState" style="font-weight:600;margin-left:8px"></span></summary>
+    <div class="sub" style="margin-top:8px">Plug the boards by USB into the computer running RF-Zone, choose the network, then save. Once per board.</div>
+  <div class="row" style="gap:10px;margin:8px 0">
+    <label class="chip" style="cursor:pointer"><input type="radio" name="wfMode" value="default" checked style="width:auto"> Default network (YOUR-WIFI)</label>
+    <label class="chip" style="cursor:pointer"><input type="radio" name="wfMode" value="own" style="width:auto"> My own network</label>
+  </div>
+  <div id="wfDef"><div class="mut">No name or password needed.</div>
+    <div class="row" style="margin-top:10px"><button class="p" id="wfDefBtn">Save to boards on USB</button></div></div>
+  <div id="wfOwn" style="display:none">
+    <div class="row" style="align-items:end;gap:12px">
+      <div style="min-width:230px;flex:1"><label class="f">Networks in range</label>
+        <select id="wfList" style="width:100%"><option value="">Press “Scan” to list networks</option></select></div>
+      <button id="wfScan">Scan</button>
+    </div>
+    <div class="row" style="align-items:end;gap:12px;margin-top:10px">
+      <div style="width:230px"><label class="f">Network name <span class="mut">(type it if hidden)</span></label><input id="wfSsid" autocomplete="off"></div>
+      <div style="width:210px"><label class="f">Password <span class="mut">(empty = open network)</span></label><input id="wfPass" type="password" autocomplete="off"></div>
+      <label style="padding-bottom:10px"><input type="checkbox" id="wfShow" style="width:auto"> show</label>
+      <button class="p" id="wfBtn">Save to boards on USB</button>
+    </div>
+  </div>
+  <label class="row" style="margin-top:8px"><input type="checkbox" id="wfAuto" style="width:auto"> Start the guided session automatically once the sensors are connected</label>
+  <div class="note" id="wfMsg"></div>
+  </details>
+  <details><summary>Help</summary>
+    <ol style="margin:8px 0;padding-left:20px"><li>Start with the master: plug it by USB into the computer running RF-Zone (laptop or server PC).</li><li>Then power each slave from an adapter, one after another.</li><li>Wait for the green confirmation.</li></ol>
+    <div class="note">Slave LED: two short flashes = connected · slow even blink = cannot hear the master · fast blink = joining Wi-Fi or no data.</div>
+    <div class="row" style="margin-top:10px"><button id="forget">Forget slave numbers</button><span class="mut">after replacing a slave board</span></div>
+  </details>
+</div>
+
+<div class="card" id="calCard" style="margin-top:14px">
+  <h3>1 · Calibrate the empty room</h3>
+  <div class="sub">Room empty? Press to save an empty-room baseline (about 2 minutes). Repeat if you move the sensors.</div>
+  <div class="row"><label>Seconds <input type="number" id="calSec" value="120" min="30" max="900" style="width:90px"></label><button class="p" id="calBtn">Calibrate empty room</button><button id="calStop" style="display:none">Cancel</button><span class="mut" id="calMsg"></span></div>
+</div>
+<div class="card" style="margin-top:14px" id="quick">
+  <h3>2 · Record</h3><div class="sub">Set how many people are in the room, then start. Record empty and a few different counts.</div>
+  <div class="row" style="align-items:end;gap:14px">
+    <div style="width:170px"><label class="f">People in the room</label>
+      <div class="row" style="gap:6px;flex-wrap:nowrap"><button id="qm" style="padding:8px 14px">−</button><input id="qP" type="number" min="0" step="1" value="5" style="text-align:center;font-weight:700;font-size:18px"><button id="qp" style="padding:8px 14px">+</button></div></div>
+    <div style="flex:1;min-width:180px"><label class="f">Label <span class="mut" id="qAuto">(auto from people)</span></label><input id="qL" value="5_people"></div>
+    <div style="width:130px"><label class="f">Good seconds</label><input id="qS" type="number" min="5" value="300"></div>
+    <button class="p" id="qGo" style="padding:12px 20px">▶ Start recording</button>
+  </div>
+  <div class="note" id="qNow"></div>
+  <div class="row" style="margin-top:10px"><button class="d" id="stop">■ Stop recording</button><span class="msg" id="msg">idle</span></div>
+  <div><div class="bar"><i id="prog" style="width:0"></i></div><div class="mut" style="margin-top:6px" id="pct"></div></div>
+  <div class="steps" id="steps"></div><div class="mut" id="file"></div>
+</div>
+<div class="card" style="margin-top:14px" id="trainCard">
+  <h3>3 · Train</h3><div class="sub">Builds a model from your recordings. The Testing page uses it automatically.</div>
+  <div class="row"><button class="p" id="both">Train my model</button></div>
+  <details><summary style="cursor:pointer">Training log</summary><pre id="log">(nothing run yet)</pre>
+    <div class="row"><button id="build">Build dataset only</button><button id="train">Train only</button></div></details>
+</div>
+<div id="top" style="margin-top:14px">
+  <div class="card kpi" id="est"><div class="mut" style="font-weight:600">LIVE ESTIMATE</div><div class="v" id="eState" style="margin-top:6px">–</div>
+    <div class="l" id="ePpl">–</div></div>
+</div>
+<details class="adv" id="more"><summary>More options</summary>
+<div class="card" style="margin-top:14px" id="zones">
+  <h3>Zones</h3><div class="sub">How many people each zone means. Labels and the Testing page follow these.</div>
+  <table id="ztab"><thead><tr><th>Zone name</th><th style="width:140px">From (people)</th><th style="width:140px">To (people)</th><th style="width:44px"></th></tr></thead><tbody></tbody></table>
+  <div class="row" style="margin-top:10px"><button id="zadd">+ Add zone</button><button class="p" id="zsave">Save zones</button><span class="mut" id="zmsg"></span></div>
+  <div class="note" id="zprev"></div>
+</div>
+<div class="card" style="margin-top:14px;border-left:6px solid var(--c1)" id="guided">
+  <h3>Guided session: records everything for you</h3>
+  <div class="sub">One press runs all steps in order. Before each step a countdown gives people time to enter or leave the room; the status below tells you what to do. Run it twice (two separate sessions) for a reliable test. Do <b>Calibrate empty room</b> first.</div>
+  <div class="row" style="align-items:end;gap:14px">
+    <div style="width:190px"><label class="f">People at each step</label><input id="gC" value="0, 2, 5, 7"></div>
+    <div style="width:130px"><label class="f">Good seconds each</label><input id="gS" type="number" min="30" value="300"></div>
+    <div style="width:150px"><label class="f">Time to rearrange (s)</label><input id="gW" type="number" min="5" value="30"></div>
+    <button class="p" id="gGo" style="padding:12px 20px">▶ Start guided session</button>
+  </div>
+  <div class="note" id="gNote"></div>
+</div>
+<div class="card" id="src" style="margin-top:14px">
+  <h3>Improve the base model with your own data (optional)</h3>
+  <div class="sub">The Testing page already works with the 0–8 people base model. Your own recordings are added on top of the base data, so the model keeps what it learned and adapts to your room and sensors. Skip this and nothing changes.</div>
+  <div class="note" id="srcSum" style="margin:8px 0"></div>
+  <details><summary style="cursor:pointer;font-weight:600">Choose the data manually</summary><div id="srcList"></div></details>
+  <div class="row" style="margin-top:10px"><label title="Features relative to the empty room of your sensors. Needs 'Calibrate empty room' once; the model then cannot predict until that baseline exists."><input type="checkbox" id="srcNorm" style="width:auto"> Adapt to my room (empty-room baseline)</label>
+    <label title="Off = the Testing page keeps using the base model; the new one is saved in the library as “Custom selection”, the base model is never overwritten"><input type="checkbox" id="selAct" style="width:auto"> switch the Testing page to the new model when done</label>
+    <button class="p" id="selBtn">Train base + my data</button><span class="mut" id="selMsg"></span></div>
+</div>
+<div class="card" id="lib" style="margin-top:14px">
+  <h3>Models</h3>
+  <div class="sub">Choose which model the Testing page uses.</div>
+  <table id="libT"><thead><tr><th>Model</th><th>Built from</th><th>Trained</th><th></th></tr></thead><tbody></tbody></table>
+</div>
+<details class="adv"><summary>Advanced</summary>
+<div class="card" id="pub" style="margin-top:14px">
+  <h3>Base model: public 0–8 people dataset</h3>
+  <div class="sub">Trained on public RadioPoints recordings (3 rooms, 0–8 people).</div>
+  <div class="row"><button class="p" id="pubBtn">Rebuild the 0–8 base model</button><span class="mut" id="pubSrc"></span></div>
+</div>
+<div class="grid" style="grid-template-columns:1.25fr 1fr;margin-top:14px" id="main">
+  <div class="card">
+    <h3>Multi-step plan (advanced)</h3><div class="sub">Steps run top to bottom. Typing a head-count renames an auto-named step. “People” is the approximate head-count in the room during that step (used to teach the model to estimate how many).</div>
+    <table id="plan"><thead><tr><th>Label</th><th style="width:130px">Good seconds</th><th style="width:100px">People</th><th style="width:44px"></th></tr></thead><tbody></tbody></table>
+    <div class="row" style="margin-top:10px"><button class="p" id="start">▶ Start plan</button><button id="add">+ Add step</button><button id="preset">Reset to preset</button></div>
+    <h3 style="margin-top:20px">Quality rules</h3>
+    <div class="grid g2" style="gap:10px;margin-top:8px">
+      <div><label class="f">Countdown before each step (s)</label><input id="cd" type="number" value="10" min="0"></div>
+      <div><label class="f">Warm-up discarded (s)</label><input id="wu" type="number" value="3" min="0"></div>
+      <div><label class="f">Min packets / s / sensor</label><input id="mp" type="number" value="5" min="1"></div>
+      <div><label class="f">Min RSSI (dBm)</label><input id="mr" type="number" value="-85"></div></div>
+  </div>
+</div>
+<h2>Live signal</h2>
+<div class="grid g2">
+  <div class="card"><h3>Signal strength (RSSI)</h3><div class="sub">dBm per sensor, closer to 0 is stronger.</div><div id="cR"></div></div>
+  <div class="card"><h3>CSI motion variance</h3><div class="sub">Rises when people move in the signal path.</div><div id="cV"></div></div>
+</div>
+<h2>Training data</h2>
+<div class="grid g4">
+  <div class="card kpi"><div class="v" id="tSess">–</div><div class="l">recorded sessions</div></div>
+  <div class="card kpi"><div class="v" id="tGood">–</div><div class="l">good seconds recorded</div></div>
+  <div class="card kpi"><div class="v" id="tCls">–</div><div class="l">classes (labels) in dataset</div></div>
+  <div class="card kpi"><div class="v" id="tAcc">–</div><div class="l">accuracy on held-out data</div></div>
+</div>
+<div class="grid g2" style="margin-top:14px">
+  <div class="card"><h3>Samples per label</h3><div class="sub">Good seconds in <code>dataset.csv</code>. Aim for a similar amount per label.</div><div id="cLab"></div></div>
+  <div class="card"><h3>What the sensors see, per label</h3><div class="sub">Mean CSI motion variance ± spread. Labels the model can separate sit at clearly different heights.</div><div id="cLabVar"></div></div>
+</div>
+<div class="grid g2" style="margin-top:14px">
+  <div class="card"><h3>Mean signal level per label</h3><div class="sub">RSSI + 100 (dB above a −100 dBm floor), so bars point up.</div><div id="cLabRssi"></div></div>
+  <div class="card"><h3>People per label</h3><div class="sub">Head-count attached to each class; used for the people estimate.</div><div id="ppl"></div></div>
+</div>
+<div class="card" style="margin-top:14px"><h3>Recorded sessions</h3><div class="sub">Files in <code>data/raw/</code></div>
+  <table id="files"><thead><tr><th>File</th><th class="num">Rows</th><th class="num">Good</th><th>Good seconds per label</th></tr></thead><tbody></tbody></table><div class="mut" id="nofiles"></div></div>
+<h2>Test results</h2>
+
+<div class="grid g4" style="margin-top:14px" id="pk"></div>
+<div class="card" style="margin-top:14px"><h3>Features used by both models</h3><div class="sub">Only RSSI and CSI: signal strength and channel-state amplitude / motion variance from every sensor, plus their rolling mean and spread over the last 5 s.</div><div id="feat"></div></div>
+<div class="grid g2" style="margin-top:14px">
+  <div class="card"><h3>Confusion matrix</h3><div class="sub">Rows = true label, columns = predicted, on data the model did not train on. A strong diagonal is good.</div><div id="cm"></div></div>
+  <div class="card"><h3>Per-class results</h3><div class="sub" id="mnote">–</div><div id="pc"></div><h3 style="margin-top:14px">What the model relies on</h3><div id="imp"></div></div>
+</div>
+<div class="card" style="margin-top:14px"><h3>Test cases</h3><div class="sub">A spread of held-out rows the models never trained on: true zone and head-count versus what they predicted. People = regressor output rounded to a whole number.</div>
+  <div style="overflow-x:auto"><table id="cases"><thead><tr><th>#</th><th>True zone</th><th>Predicted zone</th><th class="num">True people</th><th class="num">Regressor (raw)</th><th class="num">Predicted people</th><th></th></tr></thead><tbody></tbody></table></div></div>
+</details>
+</details>
+</div>
+
+<script src="/common.js"></script>
+<script>
+header(1);
+const NC=["var(--c1)","var(--c2)","var(--tx2)","var(--good)","var(--warn)","var(--bad)"];
+/* zones: head-count ranges -> zone names; labels follow them */
+let ZONES=[];
+const zoneOf=n=>{n=Math.floor(n+.5);const z=ZONES.find(z=>z.min<=n&&n<=z.max);return z?z.name:null};
+const autoLabel=n=>zoneOf(n)||(n===0?"empty":n===1?"1_person":Number.isInteger(n)&&n>1?n+"_people":null);
+const PRESET=[["empty",300,0,true],["partially_full",300,2,true],["full",300,6,true]];
+let plan=PRESET.map(x=>[...x]),S=null,lg=false,lgR=null;
+function renderZones(){const tb=$("ztab").tBodies[0];tb.replaceChildren();
+  ZONES.forEach((z,i)=>{const tr=tb.insertRow(),iN=h("input",{type:"text"}),iA=h("input",{type:"number",min:0,step:1}),iB=h("input",{type:"number",min:0,step:1});
+    iN.value=z.name;iA.value=z.min;iB.value=z.max>=999?"":z.max;iB.placeholder="no limit";
+    iN.oninput=e=>{z.name=e.target.value;zprev()};iA.oninput=e=>{z.min=+e.target.value;zprev()};iB.oninput=e=>{z.max=e.target.value===""?999:+e.target.value;zprev()};
+    [iN,iA,iB].forEach(x=>tr.insertCell().append(x));const b=h("button",{title:"remove zone"},"✕");b.onclick=()=>{ZONES.splice(i,1);renderZones()};tr.insertCell().append(b)});zprev()}
+function zprev(){$("zprev").textContent="Preview: "+[0,1,2,3,5,8].map(n=>n+" → "+(zoneOf(n)||"(no zone)")).join(" · ")}
+$("zadd").onclick=()=>{const m=Math.max(-1,...ZONES.map(z=>z.max>=999?(z.min+1):z.max));ZONES.push({name:"new_zone",min:m+1,max:999});renderZones()};
+$("zsave").onclick=async()=>{const r=await (await fetch("/api/zones",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({zones:ZONES})})).json();
+  if(!r.ok){$("zmsg").textContent="";alert(r.error);return}ZONES=r.zones;renderZones();applyZones();$("zmsg").textContent="saved · press “Build dataset + train model” to re-label existing recordings with these zones"};
+function applyZones(){plan.forEach(p=>{if(p[3]&&p[2]!=null){const a=autoLabel(p[2]);if(a)p[0]=a}});renderPlan();if(qAuto)qSync()}
+fetch("/api/zones").then(r=>r.json()).then(r=>{ZONES=r.zones;renderZones();applyZones()});
+function renderPlan(){const tb=$("plan").tBodies[0];tb.replaceChildren();
+  plan.forEach((p,i)=>{const tr=tb.insertRow();
+    const iL=h("input",{type:"text"}),iS=h("input",{type:"number",step:"any"}),iP=h("input",{type:"number",step:"any"});
+    iL.value=p[0];iS.value=p[1];iP.value=p[2]??"";
+    iL.oninput=e=>{p[0]=e.target.value;p[3]=false};            // typing a label turns auto-naming off for this row
+    iS.oninput=e=>p[1]=+e.target.value;
+    iP.oninput=e=>{p[2]=e.target.value===""?null:+e.target.value;const a=p[3]&&p[2]!=null?autoLabel(p[2]):null;if(a){p[0]=a;iL.value=a}};
+    [iL,iS,iP].forEach(x=>tr.insertCell().append(x));
+    const b=h("button",{title:"remove step"},"✕");b.onclick=()=>{plan.splice(i,1);renderPlan()};tr.insertCell().append(b)})}
+$("add").onclick=()=>{plan.push(["2_people",300,2,true]);renderPlan()};$("preset").onclick=()=>{plan=PRESET.map(x=>[...x]);renderPlan()};renderPlan();
+
+/* quick record: people + label (auto-named from people until you type your own label) */
+let qAuto=true;
+function qSync(){const n=+$("qP").value,a=autoLabel(n);if(qAuto&&a)$("qL").value=a;$("qAuto").textContent=qAuto?"(auto from people)":"(custom)"}
+/* while recording, any change of people/label is applied to the data immediately (next second, no countdown / warm-up) */
+let liveT=null;
+function qBody(run){return {label:$("qL").value,seconds:+$("qS").value,people:$("qP").value===""?null:+$("qP").value,countdown:run?0:+$("cd").value,immediate:run}}
+function liveApply(){
+  clearTimeout(liveT);if(!S||S.rec.state!=="running")return;
+  liveT=setTimeout(async()=>{const cur=S.rec.plan[S.rec.seg],b=qBody(true);
+    if(!b.label.trim()||(cur&&cur.label===b.label.trim().replace(/[ ,]/g,"_")&&cur.people===b.people))return;      // nothing changed
+    const r=await (await fetch("/api/switch",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)})).json();
+    if(!r.ok)alert(r.error);tick()},450)}
+$("qP").oninput=()=>{qSync();liveApply()};
+$("qm").onclick=()=>{$("qP").value=Math.max(0,(+$("qP").value||0)-1);qSync();liveApply()};
+$("qp").onclick=()=>{$("qP").value=(+$("qP").value||0)+1;qSync();liveApply()};
+$("qL").oninput=()=>{qAuto=$("qL").value.trim()==="";$("qAuto").textContent=qAuto?"(auto from people)":"(custom)"};
+$("qL").onchange=liveApply;
+$("qGo").onclick=async()=>{
+  const run=S&&S.rec.state==="running";
+  const r=await (await fetch("/api/switch",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(qBody(run))})).json();
+  if(!r.ok)alert(r.error)};
+$("start").onclick=async()=>{const r=await (await fetch("/api/start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+  plan:plan.map(p=>({label:p[0],seconds:p[1],people:p[2]})),countdown:+$("cd").value,warmup:+$("wu").value,min_pkts:+$("mp").value,min_rssi:+$("mr").value})})).json();
+  if(!r.ok)alert(r.error)};
+function gPlan(){return $("gC").value.split(/[ ,;]+/).filter(x=>/^\d+$/.test(x)).map(Number).map(n=>[n===0?"empty":n===1?"1_person":n+"_people",Math.max(30,+$("gS").value||300),n])}
+function gShow(){const p=gPlan(),sec=p.reduce((a,x)=>a+x[1]+(+$("gW").value||30)+3,0);$("gNote").textContent=p.length?"Steps: "+p.map(x=>x[2]===0?"empty room":x[2]+" people").join(" → ")+" · about "+Math.round(sec/60)+" min in total":"Enter the people counts, e.g. 0, 2, 5, 7"}
+["gC","gS","gW"].forEach(i=>$(i).oninput=gShow);gShow();
+$("gGo").onclick=async()=>{const p=gPlan();if(!p.length)return alert("Enter the people counts, e.g. 0, 2, 5, 7");
+  const r=await (await fetch("/api/start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({plan:p.map(x=>({label:x[0],seconds:x[1],people:x[2]})),countdown:Math.max(5,+$("gW").value||30),warmup:3,min_pkts:5,min_rssi:-85})})).json();
+  if(!r.ok)alert(r.error)};
+$("stop").onclick=()=>fetch("/api/stop",{method:"POST"});
+
+async function sensorCmd(url){$("nodeMsg").textContent="Sending…";
+  try{const r=await (await fetch(url,{method:"POST"})).json();$("nodeMsg").textContent=r.ok?(r.msg||"Slave numbers forgotten. The slaves reappear within a few seconds."):r.error}
+  catch(e){$("nodeMsg").textContent="Server not reachable, or it needs a restart to get this button working."}}
+$("forget").onclick=()=>{if(confirm("Forget which slave has which number?"))sensorCmd("/api/cluster/forget")};
+let detected=null,hadMaster=null;                     // what was detected at the previous refresh
+function toast(text,bad){const t=h("div",{class:"toast"+(bad?" bad":"")},text);$("toasts").append(t);setTimeout(()=>t.remove(),8000)}
+function banner(cls,title,detail){const b=$("sBanner");b.className=cls;const key=title+"|"+detail;if(b.dataset.k===key)return;b.dataset.k=key;b.replaceChildren(document.createTextNode(title),h("small",{},detail))}
+function makeTile(){const d=h("div",{class:"tile"}),b=h("button",{type:"button"},"↻ Reset");d.append(h("b"),h("span",{class:"st"}),h("span",{class:"tx2"}),b);return d}
+function sensors(S){
+  const want=S.slaves??2,busy=S.rec.state==="running"||(S.cal&&S.cal.state==="running");
+  if(Date.now()-cBusy>3000&&document.activeElement!==$("cCount"))$("cCount").value=want;
+  const total=Math.max(S.nodes.length,want+1),box=$("tiles"),now={};let found=0,master=false,oldSketch=false;
+  while(box.children.length<total)box.append(makeTile());while(box.children.length>total)box.lastChild.remove();
+  for(let i=0;i<total;i++){
+    const n=S.nodes[i],wl=!!(n&&n.port.startsWith("relay")),flow=!!(n&&n.connected&&n.n>0),usbExtra=i>0&&flow&&!wl,ok=flow&&!usbExtra;
+    const [name,st,info,b]=[...box.children[i].children];
+    box.children[i].className="tile"+(ok?" ok":"");
+    name.textContent=i?"Slave · node "+(i+1):"Master · node 1";
+    st.textContent=ok?(i?"✓ Detected":"✓ Connected"):usbExtra?"On USB":n&&n.connected?"Starting…":"Waiting…";
+    st.style.color=ok?"var(--good)":"var(--tx2)";
+    info.textContent=flow?signal(n.rssi)+(usbExtra?" · move it to a power adapter":""):!i?"Plug into this computer":master?"Power it from an adapter":"Connect the master first";
+    b.style.display=n&&n.connected?"":"none";b.disabled=busy;b.onclick=()=>sensorCmd("/api/node/"+(i+1)+"/reset");
+    if(!i){master=flow;oldSketch=flow&&n.role===""}
+    else{if(ok){now[i+1]=n.rssi;if(i<=want)found++}}
+  }
+  if(hadMaster===false&&master)toast("✓ Master connected. Now power the slaves.");
+  if(hadMaster&&!master)toast("Master disconnected",true);
+  if(detected&&master){for(const k in now)if(!(k in detected))toast("✓ Slave detected: node "+k+" · "+signal(now[k]));
+    for(const k in detected)if(!(k in now))toast("Slave lost: node "+k,true)}
+  hadMaster=master;detected=master?now:{};
+  if(!master)banner("bad","Connect the master","Plug it into this computer by USB.");
+  else if(oldSketch&&!found)banner("wait","Checking the master…","If this stays, upload cluster_csi_node.ino to it.");
+  else if(!want)banner("ok","✓ Master connected","No slaves selected.");
+  else if(found>=want)banner("ok","✓ All "+want+" slave"+(want>1?"s":"")+" detected","Ready to calibrate and record.");
+  else banner("wait",found+" of "+want+" slave"+(want>1?"s":"")+" detected","Power the others from an adapter. They appear by themselves.");
+}
+async function tick(){
+  try{S=await (await fetch("/api/state")).json();setConn(S)}catch(e){$("conn").lastChild.textContent="server not reachable";banner("bad","Server not reachable","Check that the web server is running. This page reconnects by itself.");$("tiles").replaceChildren();detected=hadMaster=null;return}
+  const r=S.rec,run=r.state==="running";sensors(S);
+  const p=S.pred;$("eState").textContent=p.state==="NO MODEL"?"No model yet":p.state;
+  $("ePpl").textContent=p.people==null?"train a model to see an estimate":"≈ "+p.people+(p.people===1?" person":" people")+(p.p_occupied!=null?" · "+Math.round(p.p_occupied*100)+" % occupied":"");
+  $("pubSrc").textContent=S.model?"Active model: "+(S.model_source||"unknown source")+(S.model_normalized?" · uses the empty-room baseline":""):"No active model yet.";
+  const cal=S.cal||{state:"idle"};$("calBtn").disabled=cal.state==="running"||run;$("calStop").style.display=cal.state==="running"?"":"none";
+  $("calMsg").textContent=cal.state==="running"?cal.msg:(cal.msg?cal.msg+" · ":"")+(S.baseline?"baseline from "+S.baseline.created+" ("+S.baseline.seconds+" s)":"no baseline yet");
+  $("msg").textContent=r.msg;$("start").disabled=run;$("stop").disabled=!run;
+  const W=S.wifi||{state:"none",msg:""},wOk=W.state==="connected";
+  $("wfState").textContent=({connected:"● Connected",joining:"● Joining…",failed:"● Not connected",none:"● No sensor"})[W.state];
+  $("wfState").style.color=wOk?"#1a9a3a":W.state==="joining"?"#d08a00":"#d13b2f";$("wfState").title=W.msg;
+  if(!wfBusy&&W.state!=="connected")$("wfMsg").textContent=W.msg;
+  $("calBtn").disabled=$("calBtn").disabled||!wOk;$("qGo").disabled=!wOk&&!run;
+  $("gGo").disabled=run||!wOk;$("gNote").title=wOk?"":"Waiting for the sensors to connect to Wi-Fi";
+  if(wOk&&wasOk===false&&$("wfAuto").checked&&!run){$("wfAuto").checked=false;$("gGo").click()}
+  wasOk=wOk;
+  
+  $("qGo").textContent=run?"⇄ Apply now":"▶ Start recording";
+  const cur=run?r.plan[r.seg]:null;$("qNow").textContent=cur?"Recording now: “"+cur.label+"”"+(cur.people!=null?" · "+cur.people+" people":""):"Not recording.";
+  const tot=r.plan.reduce((a,x)=>a+x.seconds,0),done=r.plan.slice(0,r.seg).reduce((a,x)=>a+x.seconds,0)+(r.phase==="recording"?Math.min(r.seg_good,(r.plan[r.seg]||{seconds:0}).seconds):0);
+  const pc=tot?Math.round(100*(run||r.good?done/tot:0)):0;$("prog").style.width=pc+"%";$("pct").textContent=r.plan.length?pc+" % of plan · "+r.good+" good rows":"";
+  $("steps").replaceChildren(...r.plan.map((x,i)=>{const c=h("span",{class:"chip"+(run&&i===r.seg?" run":"")+(i<r.seg||(!run&&r.good&&r.seg>=r.plan.length)?" done":"")},
+    (i<r.seg?"✓ ":"")+x.label+(x.people!=null?" · "+x.people+"p":"")+(run&&i===r.seg&&r.phase==="recording"?" · "+r.seg_good+"/"+x.seconds:""));return c}));
+  $("file").textContent=r.path?"File: data/"+r.path.split("/data/")[1]+" · "+r.rows+" rows":"";
+  draw()}
+function nodeSeries(k){return S.nodes.map((n,i)=>({name:"Node "+(i+1),color:NC[i],values:S.hist.map(x=>x[k][i])}))}
+function draw(){if(!S)return;const labels=S.hist.map(x=>x.t);
+  if(lg!==S.nodes.length){lg=S.nodes.length;if(lgR)lgR.remove();lgR=legend($("cR"),nodeSeries("rssi"))}
+  lineChart($("cR"),{labels,series:nodeSeries("rssi"),fmt:v=>v.toFixed(0),tipFmt:v=>v.toFixed(1)+" dBm",title:"RSSI"});
+  lineChart($("cV"),{labels,series:nodeSeries("var"),yMin:0,fmt:v=>v.toFixed(1),title:"CSI variance"})}
+/* ---- training data & model ---- */
+let F=null,D=null,lgT=null,wasOk=null,wfBusy=false;
+const run2=w=>fetch("/api/pipeline/"+w,{method:"POST"}).then(r=>r.json()).then(r=>{if(!r.ok)alert(r.error)});
+const picked=new Map(),seen=new Set();let srcKey="";
+async function delRaw(names){const r=await (await fetch("/api/sheets/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({names})})).json();$("selMsg").textContent=r.removed+" recording(s) removed (moved to data/trash)";srcKey="";loadSources()}
+async function loadSources(){try{const d=await (await fetch("/api/sources")).json();
+  const key=d.files.map(f=>f.name+f.rows).join("|")+d.baseline;if(key===srcKey)return;srcKey=key;
+  const add=(id,def)=>{if(!seen.has(id)){seen.add(id);picked.set(id,def)}};d.external.forEach(e=>add("ext:"+e.id,e.default));d.files.forEach(f=>add(f.name,!f.legacy&&!f.no_people));
+  const box=$("srcList");box.replaceChildren();
+  const row=(id,title,detail,tag,disabled)=>{const l=h("label",{class:"row",style:"margin:6px 0;align-items:flex-start;gap:10px"}),c=h("input",{type:"checkbox",style:"width:auto;flex:none;margin-top:4px"});
+    c.checked=picked.get(id)&&!disabled;c.disabled=!!disabled;c.onchange=()=>{picked.set(id,c.checked);srcKey="";loadSources()};
+    const t=h("div");t.append(h("b",{},title),h("span",{class:"mut",style:"margin-left:8px"},tag||""),h("div",{class:"tx2",style:"font-size:13px"},detail));l.append(c,t);box.append(l)};
+  d.external.forEach(e=>row("ext:"+e.id,e.name,e.note,"external data"));
+  d.files.forEach(f=>{row(f.name,f.name.replace(/^sheet_/,"").replace(/\.csv$/,""),
+    f.rows+" good seconds · "+(f.people.length?f.people.join(", ")+" people":"no head-count")+" · zones: "+f.labels.join(", ")+" · "+f.when,
+    {calibration:"empty-room calibration",correction:"correction from Testing page",recording:"recording"}[f.kind]+(f.legacy?" · old format":""),f.no_people);
+    const lb=box.lastChild,rm=h("button",{type:"button",style:"margin-left:auto;padding:4px 10px;flex:none"},"Remove");rm.onclick=async e=>{e.preventDefault();if(!confirm("Remove this recording from the training data?\n"+f.name))return;await delRaw([f.name])};lb.append(rm)});
+  const old=d.files.filter(f=>f.legacy||f.no_people);
+  if(old.length){const b=h("button",{type:"button",style:"margin-top:8px"},"Remove all "+old.length+" old-format recordings");b.onclick=async()=>{if(confirm("Remove "+old.length+" old-format recordings (they lack the newer features and cannot be used)?"))await delRaw(old.map(f=>f.name))};box.append(b)}
+  const own=d.files.filter(f=>picked.get(f.name)&&!f.legacy&&!f.no_people),sec=own.reduce((x,f)=>x+f.rows,0),cnt=[...new Set(own.flatMap(f=>f.people))].sort((x,y)=>x-y);
+  $("srcSum").textContent=own.length?"Will train on: 0–8 people base data + your "+own.length+" recordings ("+sec+" good seconds, counts "+cnt.join(", ")+")"+(sec<600||cnt.length<3?" · record more counts first for a better result (see Guided session)":""):"You have no usable recordings yet: use the Guided session above, then come back.";
+  $("selBtn").disabled=!own.length;
+  $("srcNorm").disabled=!d.baseline;$("srcNorm").parentElement.style.opacity=d.baseline?1:.55;
+  if(!d.baseline)$("srcNorm").checked=false;
+}catch(e){}}
+$("selBtn").onclick=async()=>{const files=[...picked].filter(([k,v])=>v&&!k.startsWith("ext:")).map(([k])=>k),external=[...picked].filter(([k,v])=>v&&k.startsWith("ext:")).map(([k])=>k.slice(4));
+  const r=await (await fetch("/api/train_selected",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({external,files,normalize:$("srcNorm").checked,activate:$("selAct").checked})})).json();
+  $("selMsg").textContent=r.ok?"training… saved to the library as “Custom selection”"+($("selAct").checked?" and switched on":" (press Use for Testing to switch)"):r.error};
+loadSources();setInterval(loadSources,6000);
+async function loadModels(){try{const m=(await (await fetch("/api/models")).json()).models,tb=$("libT").tBodies[0];tb.replaceChildren();
+  m.forEach(x=>{const tr=tb.insertRow();tr.insertCell().append(h("b",{},x.label));
+    tr.insertCell().textContent=x.exists?(x.source||"")+(x.normalized?" · empty-room baseline":""):"not trained yet";
+    tr.insertCell().textContent=x.exists?x.trained:"–";const c=tr.insertCell();
+    if(x.active)c.append(h("span",{class:"mut"},"● in use on Testing"));
+    else if(x.exists){const b=h("button",{},"Use for Testing");b.onclick=async()=>{const r=await (await fetch("/api/models/"+x.key+"/activate",{method:"POST"})).json();if(!r.ok)alert(r.error);loadModels()};c.append(b)}
+    else c.append(h("span",{class:"mut"},x.key==="own"?"train below":"use the button above"))})}catch(e){}}
+loadModels();setInterval(loadModels,5000);
+$("pubBtn").onclick=()=>run2("base");
+let wfNets=[];
+document.querySelectorAll('input[name=wfMode]').forEach(r=>r.onchange=()=>{const own=document.querySelector('input[name=wfMode]:checked').value==="own";$("wfOwn").style.display=own?"":"none";$("wfDef").style.display=own?"none":""});
+async function wfWait(label){wfBusy=true;try{return await wfWait2(label)}finally{wfBusy=false}}
+async function wfWait2(label){$("wfMsg").textContent="Sensors restarting and joining "+label+"…";
+  for(let i=0;i<40;i++){await new Promise(x=>setTimeout(x,2000));const st=await (await fetch("/api/state")).json();
+    if(st.wifi&&st.wifi.state==="connected"){$("wfMsg").textContent="✓ "+st.wifi.msg;return true}}
+  $("wfMsg").textContent="Not connected yet. Check that the network is on, 2.4 GHz and in range. The sensor cards above show the reason.";return false}
+$("wfDefBtn").onclick=async()=>{const r=await (await fetch("/api/wifi/default",{method:"POST"})).json();if(!r.ok){$("wfMsg").textContent=r.error;return}
+  $("wfDefBtn").disabled=true;await wfWait("YOUR-WIFI");$("wfDefBtn").disabled=false};
+$("wfShow").onchange=()=>$("wfPass").type=$("wfShow").checked?"text":"password";
+$("wfList").onchange=()=>{if($("wfList").value)$("wfSsid").value=$("wfList").value;$("wfPass").focus()};
+$("wfScan").onclick=async()=>{const r=await (await fetch("/api/wifi/scan",{method:"POST"})).json();if(!r.ok){$("wfMsg").textContent=r.error;return}
+  $("wfScan").disabled=true;$("wfMsg").textContent="Scanning (a few seconds)…";
+  for(let i=0;i<14;i++){await new Promise(x=>setTimeout(x,1500));const d=await (await fetch("/api/wifi/scan")).json();
+    if(d.state==="done"){const l=$("wfList");l.replaceChildren(h("option",{value:""},d.nets.length?"Choose a network ("+d.nets.length+" found)":"No network found"));
+      d.nets.forEach(n=>l.append(h("option",{value:n.ssid},n.ssid+"  ·  "+n.rssi+" dBm  ·  ch "+n.ch+(n.secured?"  ·  password":"  ·  open"))));
+      $("wfMsg").textContent=d.nets.length?"Only 2.4 GHz networks the sensor can hear are listed. A strong signal (closer to 0, e.g. −55) is better than −80.":"The sensor sees no network. Switch the hotspot on, move it near the sensor, scan again.";break}}
+  $("wfScan").disabled=false};
+$("wfBtn").onclick=async()=>{const ssid=$("wfSsid").value.trim();if(!ssid){$("wfMsg").textContent="Choose or type a network name first.";return}
+  const r=await (await fetch("/api/wifi",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ssid,password:$("wfPass").value})})).json();
+  if(!r.ok){$("wfMsg").textContent=r.error;return}
+  $("wfBtn").disabled=true;await wfWait(ssid);$("wfBtn").disabled=false};
+$("calBtn").onclick=async()=>{const r=await (await fetch("/api/calibrate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({seconds:+$("calSec").value||120})})).json();if(!r.ok)alert(r.error)};
+$("calStop").onclick=()=>fetch("/api/calibrate/cancel",{method:"POST"});$("both").onclick=()=>run2("both");$("build").onclick=()=>run2("build");$("train").onclick=()=>run2("train");
+async function loadTrain(){[F,D]=await Promise.all([fetch("/api/files").then(r=>r.json()),fetch("/api/dataset").then(r=>r.json())]);drawTrain()}
+function drawTrain(){
+  if(!F||!D)return;
+  const tb=$("files").tBodies[0];tb.replaceChildren();
+  F.files.forEach(x=>{const tr=tb.insertRow();tr.insertCell().textContent=x.name;[x.rows,x.good].forEach(v=>{const c=tr.insertCell();c.className="num";c.textContent=v});
+    tr.insertCell().textContent=Object.entries(x.labels).map(([k,v])=>k+": "+v).join(" · ")});
+  $("nofiles").textContent=F.files.length?"":"No sessions yet. Press Start recording above.";
+  $("tSess").textContent=F.files.length;$("tGood").textContent=F.files.reduce((a,x)=>a+x.good,0);$("tCls").textContent=D.labels.length||"–";
+  const M=F.metrics;$("tAcc").textContent=M?Math.round(M.report.accuracy*100)+" %":"–";
+  const cats=D.labels.map(l=>l.label);
+  barChart($("cLab"),{cats,series:[{name:"good seconds",color:"var(--c1)",values:D.labels.map(l=>l.n)}],fmt:v=>Math.round(v)+"",title:"Samples per label"});
+  const vc=D.cols.filter(c=>c.startsWith("csi_var")),rc=D.cols.filter(c=>c.startsWith("rssi_mean"));
+  const ser=(cols,off)=>cols.map((c,i)=>({name:cols.length>1?"Node "+(i+1):"Sensor",color:NC[i],values:D.labels.map(l=>l.stats[c].mean+off),err:D.labels.map(l=>l.stats[c].std)}));
+  if(lgT){lgT.remove();lgT=null}
+  if(vc.length>1)lgT=legend($("cLabVar"),ser(vc,0));
+  barChart($("cLabVar"),{cats,series:ser(vc,0),fmt:v=>v.toFixed(1),title:"CSI variance per label"});
+  barChart($("cLabRssi"),{cats,series:ser(rc,100).map(s=>({...s,err:null})),fmt:v=>v.toFixed(0),title:"Signal level per label"});
+  $("ppl").replaceChildren(...D.labels.map(l=>{const d=h("div",{class:"hb"});d.append(h("span",{class:"nm"},l.label),h("span",{style:"flex:1;color:var(--tx2)"},l.people==null?"unknown (enter a number when recording)":l.people+(l.people===1?" person":" people")));return d}));
+  if(!D.labels.length){$("ppl").textContent="Build the dataset to see this."}
+  if(M){heat($("cm"),M.confusion.labels,M.confusion.labels,M.confusion.matrix);
+    $("mnote").textContent=M.note+" · "+M.train_rows+" train / "+M.test_rows+" test rows";
+    const rows=Object.entries(M.report).filter(([k])=>!["accuracy","macro avg","weighted avg"].includes(k));
+    const t=h("table");t.innerHTML="<thead><tr><th>Class</th><th class='num'>Precision</th><th class='num'>Recall</th><th class='num'>F1</th></tr></thead>";const b=h("tbody");
+    rows.forEach(([k,v])=>{const tr=b.insertRow();tr.insertCell().textContent=k;[v.precision,v.recall,v["f1-score"]].forEach(x=>{const c=tr.insertCell();c.className="num";c.textContent=x.toFixed(2)})});t.append(b);$("pc").replaceChildren(t);
+    const mx=Math.max(...M.importance.map(x=>x[1]));
+    $("imp").replaceChildren(...M.importance.slice(0,6).map(([k,v])=>{const d=h("div",{class:"hb"}),tr=h("div",{class:"tr"});tr.append(h("i",{style:"width:"+v/mx*100+"%"}));d.append(h("span",{class:"nm",title:k},k),tr);return d}));
+    const P=M.people,pk=$("pk");pk.replaceChildren();
+    const kp=(v,l)=>{const c=h("div",{class:"card kpi"});c.append(h("div",{class:"v"},v),h("div",{class:"l"},l));return c};
+    if(P)pk.append(kp(P.mae_whole.toFixed(2),"people error (MAE, whole numbers)"),kp(Math.round(P.exact*100)+" %","exact head-count"),kp(Math.round(P.within1*100)+" %","within ±1 person"),kp(P.r2==null?"–":P.r2.toFixed(2),"R² (regressor)"));
+    else pk.append(h("div",{class:"card mut"},"People regressor not trained (needs a head-count on at least 10 rows)."));
+    const fe=$("feat");fe.replaceChildren();[["RSSI",M.features&&M.features.rssi],["CSI",M.features&&M.features.csi]].forEach(([n,l])=>{if(!l)return;const r=h("div",{style:"margin:6px 0"});r.append(h("b",{style:"margin-right:8px"},n));l.forEach(f=>r.append(h("span",{class:"chip",style:"margin:2px 4px 2px 0;display:inline-block"},f)));fe.append(r)});
+    const cb=$("cases").tBodies[0];cb.replaceChildren();
+    (M.test_cases||[]).forEach((t,i)=>{const tr=cb.insertRow(),okZ=t.zone===t.label,okP=t.people_pred!=null&&t.people!=null?t.people_pred===Math.round(t.people):null;
+      [i+1,t.label,t.zone,t.people==null?"–":t.people,t.people_raw==null?"–":t.people_raw,t.people_pred==null?"–":t.people_pred].forEach((v,k)=>{const c=tr.insertCell();c.textContent=v;if(k>=3)c.className="num";if(k===2)c.style.color=okZ?"var(--good)":"var(--bad)";if(k===5&&okP!=null)c.style.color=okP?"var(--good)":"var(--bad)"});
+      tr.insertCell().textContent=okZ&&okP!==false?"✓":"✗"});
+  }else{$("cm").textContent="Train a model to see test results.";$("pc").textContent="";$("imp").textContent="";$("mnote").textContent="no model trained yet";$("pk").replaceChildren();$("feat").textContent="";$("cases").tBodies[0].replaceChildren()}
+}
+async function plog(){const p=await (await fetch("/api/pipeline/log")).json();if(p.log){$("log").textContent=p.log;$("log").scrollTop=1e9}
+  ["pubBtn","selBtn","both","build","train"].forEach(i=>$(i).disabled=p.running);if(!p.running&&plog.was)loadTrain();plog.was=p.running}
+tick();loadTrain();plog();setInterval(tick,1000);setInterval(loadTrain,6000);setInterval(plog,1500);
+document.querySelectorAll("details").forEach(x=>x.addEventListener("toggle",()=>setTimeout(()=>window.dispatchEvent(new Event("resize")),50)));
+window.addEventListener("rz-redraw",()=>{draw();drawTrain()});window.addEventListener("resize",()=>{draw();drawTrain()});
+bindSlaveCount();
+$("more").addEventListener("toggle",()=>window.dispatchEvent(new Event("rz-redraw")));
+</script></body></html>

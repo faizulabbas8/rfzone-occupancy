@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RF-Zone Testing</title><link rel="stylesheet" href="/common.css"></head><body>
+<div class="wrap dash">
+<h1>Live</h1>
+
+<section class="stage" id="stage" data-s="">
+  <div class="stage-l">
+    <div class="orb"><span class="ring"></span><span class="ring r2"></span><div class="core" id="sIc"></div></div>
+    <div style="min-width:0">
+      <div class="eyebrow"><span class="live" id="live">live</span></div>
+      <div class="big" id="sT">…</div>
+      <div class="zonepill" id="zonePill" style="display:none"><small>Predicted zone</small><span id="zoneName"></span></div>
+      <div class="tx2" id="sSub" style="margin-top:10px"></div>
+    </div>
+  </div>
+  <div class="stage-r">
+    <div class="eyebrow">Estimated people</div>
+    <div class="pnum" id="pN">–</div>
+    <div class="r" id="pR">&nbsp;</div>
+    <div id="pC" class="cf" style="display:none" title="Stability of the head-count over the smoothing window. Not a measured accuracy."></div>
+    <div class="crowd" id="crowd"></div>
+    <label class="smooth">Smoothing <select id="smSel"><option value="5">5 s · fast</option><option value="15">15 s</option><option value="30">30 s</option><option value="60">60 s · steadiest</option></select></label>
+  </div>
+  <div class="ribbon-w"><div class="ribbon" id="ribbon"></div><div class="ticks" id="ticks"></div></div>
+</section>
+
+<div class="grid g4" style="margin-top:14px">
+  <div class="card kpi"><div class="v" id="kOcc">–</div><div class="l">occupied</div></div>
+  <div class="card kpi"><div class="v" id="kLab" style="font-size:24px;line-height:1.25;min-height:36px">–</div><div class="l">zone</div></div>
+  <div class="card kpi"><div class="v" id="kSince">–</div><div class="l">for</div></div>
+  <div class="card kpi"><div class="v" id="kPk">–</div><div class="l">packets / s</div></div>
+</div>
+
+<div class="two" id="twoM" style="display:none;margin-top:14px">
+  <div class="mcard"><span class="mtag">Model 1 · Classifier</span><b>Empty or occupied, and zone</b>
+    <span class="mnum">≈ 95 %</span><span class="mut">empty vs occupied, ≈ 72 % for empty / few / many, tested on rooms it never saw</span></div>
+  <div class="mcard"><span class="mtag">Model 2 · Head-count</span><b>How many people <span id="regName" class="mut"></span></b>
+    <span class="mnum">± 1 person ≈ 69 %</span><span class="mut">average miss about 1.1 people (0-8 people, 30 s window)</span></div>
+</div>
+<div class="modelbar" id="modelbar" style="margin-top:14px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v.01M11 12h1v5h1"/></svg><div id="mSrc"></div></div>
+
+<div class="grid g3">
+  <div class="card"><h3>Head-count likelihood</h3><div id="counts"></div></div>
+  <div class="card"><h3>Zone confidence</h3><div id="probs"></div></div>
+  <div class="card"><h3>Sensors</h3><div id="nodes"></div></div>
+</div>
+
+<div class="grid g2">
+  <div class="card"><h3>Probability occupied</h3><div id="cOcc"></div></div>
+  <div class="card"><h3>Estimated number of people</h3><div id="cPpl"></div></div>
+</div>
+
+<div class="card" id="conn3" style="margin-top:14px">
+  <h3>Master and slave connection</h3>
+  <div class="row" style="flex-wrap:wrap;margin-bottom:8px"><label style="white-space:nowrap">Slaves to connect <select id="cCount" style="width:auto"><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label><span class="mut" id="cMsg"></span></div>
+  <div id="cSum" style="font-weight:700;margin-bottom:6px">Checking…</div>
+  <div style="overflow-x:auto"><table><thead><tr><th>Node</th><th>Connection</th><th>Signal</th><th>What to do / details</th><th>LED should show</th></tr></thead><tbody id="cRows"></tbody></table></div>
+  <div class="note">Connect the master to the server computer first, then power slave 2, then slave 3. Signal: −60 dBm or higher is strong, down to −70 good, down to −80 weak, below that very weak (move the board closer to the router). Adding a slave: flash it with the same sketch, power it, then calibrate and record again. LED fast blinking: joining Wi-Fi or no data. Slow even blinking: the slave cannot find the master. No blinking: no power or wrong LED pin.</div>
+</div>
+
+<div class="card" id="fix" style="margin-top:14px">
+  <h3>Wrong count? Correct it</h3>
+  <div class="row" style="flex-wrap:wrap"><label style="white-space:nowrap">Actual people <input type="number" id="fixN" min="0" value="0" style="width:90px"></label>
+    <label style="white-space:nowrap">Save last <select id="fixS"><option>20</option><option selected>30</option><option>60</option><option>120</option></select>&nbsp;s</label>
+    <button class="p" id="fixBtn">Save</button><span class="mut" id="fixMsg"></span></div>
+  <div class="note" id="fixSum"></div>
+</div>
+</div>
+
+<script src="/common.js"></script>
+<script>
+header(2);
+const C1="var(--c1)",NC=["var(--c1)","var(--c2)","var(--tx2)","var(--good)","var(--warn)","var(--bad)"];
+let S=null,since=Date.now(),lastState="",ZN=[],lastOk=0;
+const nodeSeries=k=>S.nodes.map((n,i)=>({name:"Node "+(i+1),color:NC[i],values:S.hist.map(x=>x[k][i])}));
+const PERSON='<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="7.5" r="4"/><path d="M4 21c0-4.6 3.4-7.5 8-7.5s8 2.9 8 7.5z"/></svg>';
+const ZP=["#0ca30c","#e0a800","#e8761a","#d03b3b","#8e44ad"];
+function zcol(name){const i=ZN.findIndex(z=>z.name===name);if(i<0||!ZN.length)return null;const n=ZN.length;return n===1?ZP[0]:ZP[Math.round(i*(ZP.length-1)/(n-1))]}
+async function zones(){try{ZN=(await (await fetch("/api/zones")).json()).zones.slice().sort((a,b)=>a.min-b.min)}catch(e){}}
+async function live(){
+  try{S=await (await fetch("/api/state")).json();setConn(S);lastOk=Date.now()}catch(e){$("conn").lastChild.textContent="server not reachable";return}
+  redraw()}
+function ribbon(p){
+  const ppl=p.people_exact==null?null:p.people_exact,fin=ZN.filter(z=>z.max<999).map(z=>z.max+1);
+  const M=Math.max(8,...fin,Math.ceil(ppl||0)),T=M+1,box=$("ribbon"),tk=$("ticks");box.replaceChildren();tk.replaceChildren();
+  if(!ZN.length){box.textContent="";return}
+  ZN.forEach((z,i)=>{if(z.min>M)return;const b=Math.min(z.max,M),d=h("div",{class:"z"+(p.zone===z.name?" on":""),
+      style:"width:"+((b-z.min+1)/T*100)+"%;--zc:"+zcol(z.name)+";background:color-mix(in srgb,"+zcol(z.name)+" 26%,var(--s2))"});
+    d.append(h("span",{},pretty(z.name)),h("small",{},z.min===b?String(z.min):z.max>=999?z.min+"+":z.min+"–"+z.max));
+    d.addEventListener("pointermove",e=>tip(true,e.clientX,e.clientY,pretty(z.name),[{name:"people",value:z.max>=999?z.min+" or more":z.min===z.max?String(z.min):z.min+" to "+z.max}]));d.addEventListener("pointerleave",()=>tip(false));box.append(d)});
+  if(ppl!=null){box.append(h("div",{class:"mk",style:"left:"+Math.max(1,Math.min(99,(ppl+.5)/T*100))+"%"}))}
+  for(let i=0;i<=M;i++)tk.append(h("span",{style:"width:"+100/T+"%"},i===M&&M>=8&&ZN.some(z=>z.max>=999)?i+"+":String(i)));
+}
+function crowd(p){
+  const c=$("crowd");c.replaceChildren();if(p.people==null)return;const n=Math.min(8,p.people);
+  for(let i=0;i<8;i++){const w=h("span");w.innerHTML=PERSON;const s=w.firstChild;if(i<n)s.setAttribute("class","on");c.append(s)}
+  if(p.people>8)c.append(h("b",{},"+"+(p.people-8)))}
+function hbars(root,entries,note){
+  root.replaceChildren(...entries.map(([k,v])=>{const d=h("div",{class:"hb"}),tr=h("div",{class:"tr"});
+    tr.append(h("i",{style:"width:"+v*100+"%"+(zcol(k)?";background:"+zcol(k):"")}));d.append(h("span",{class:"nm",title:pretty(k)},pretty(k)),tr,h("span",{class:"vl"},Math.round(v*100)+"%"));
+    d.addEventListener("pointermove",e=>tip(true,e.clientX,e.clientY,pretty(k),[{name:"confidence",value:(v*100).toFixed(1)+" %"}]));d.addEventListener("pointerleave",()=>tip(false));return d}));
+  if(note)root.append(h("div",{class:"note",style:"margin-top:8px"},note))}
+function counts(p){
+  const root=$("counts"),ent=Object.entries(p.probs||{});root.replaceChildren();
+  if(!ent.length){root.textContent="No prediction yet.";return}
+  if(!ent.every(([k])=>countOf(k)!=null)){hbars(root,ent.sort((a,b)=>b[1]-a[1]),"Zones only.");return}
+  ent.sort((a,b)=>countOf(a[0])-countOf(b[0]));const mx=Math.max(...ent.map(e=>e[1]),.001),box=h("div",{class:"vbars"});
+  ent.forEach(([k,v])=>{const top=v===mx,c=h("div",{class:"vb"+(top?" top":"")});
+    c.append(h("div",{class:"pv"},v>=.05?Math.round(v*100)+"%":""),h("div",{class:"col",style:"height:"+Math.max(2,v/mx*78)+"%"}),h("div",{class:"lb"},String(countOf(k))));
+    c.addEventListener("pointermove",e=>tip(true,e.clientX,e.clientY,pretty(k),[{name:"likelihood",value:(v*100).toFixed(1)+" %"}]));c.addEventListener("pointerleave",()=>tip(false));box.append(c)});
+  root.append(box,h("div",{class:"note"},"People (0–8)"))}
+function redraw(){
+  if(!S)return;connections(S);const p=S.pred,hs=S.hist,st=p.state.split(" ")[0],good=st==="EMPTY"||st==="OCCUPIED";
+  $("stage").dataset.s=good?st:"";
+  $("sIc").innerHTML=st==="EMPTY"?checkSVG:st==="OCCUPIED"?personSVG:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.01"/></svg>';
+  $("sT").textContent=p.state==="NO MODEL"?"No model yet":p.state==="MODEL MISMATCH"?"Model ≠ sensors":p.state==="NEEDS CALIBRATION"?"Calibrate first":p.state==="SENSOR OFFLINE"?"Sensor offline":p.state;
+  $("sSub").textContent=p.state==="NEEDS CALIBRATION"?"Press “Calibrate empty room” on the Training page.":p.state==="SENSOR OFFLINE"?"Plug the sensor back in (detected automatically).":p.state==="NO MODEL"?"Rebuild the base model on the Training page.":
+    good?"Confidence "+Math.round(Math.max(p.p_occupied,1-p.p_occupied)*100)+" %"+(p.without&&p.without.length?" · running without node "+p.without.join(", "):""):"Check that the sensors are streaming.";
+  const zn=p.zone||(good?p.label:null),zc=good?zcol(zn):null;
+  if(zc)$("stage").style.setProperty("--stc",zc);else $("stage").style.removeProperty("--stc");
+  $("kLab").style.color=zc||"";$("zonePill").style.display=zn?"inline-flex":"none";$("zoneName").textContent=pretty(zn);
+  $("live").textContent="Live · "+new Date().toLocaleTimeString([], {hour:"2-digit",minute:"2-digit",second:"2-digit"});
+  if(p.state!==lastState){lastState=p.state;since=Date.now()}
+  const sec=Math.round((Date.now()-since)/1000);$("kSince").textContent=sec<90?sec+" s":Math.round(sec/60)+" min";
+  $("kOcc").textContent=p.p_occupied==null?"–":Math.round(p.p_occupied*100)+" %";$("kLab").textContent=pretty(zn);
+  $("kPk").textContent=S.nodes.reduce((a,n)=>a+n.n,0);
+  const src=S.model_source||"",base=src.startsWith("0-8"),pub=base||src.startsWith("public");
+  $("twoM").style.display=S.model&&base?"grid":"none";
+  const RN={xgb:"XGBoost",lgbm:"LightGBM",rf:"Random forest",extra:"Extra-Trees"}[S.model_regressor]||"";
+  $("regName").textContent=RN?"· "+RN:"";
+  $("mSrc").textContent=S.model?"Model: "+src+(RN?" · head-count: "+RN:""):"No model loaded. Rebuild the base model on the Training page.";
+  if(S.smoothing&&Date.now()-smBusy>3000&&$("smSel").value!=S.smoothing)$("smSel").value=S.smoothing;
+  const cf=p.people_conf,pc=$("pC");
+  if(cf&&p.people!=null){pc.style.display="inline-flex";pc.className="cf "+cf.level;pc.textContent="Confidence: "+cf.text}else pc.style.display="none";
+  $("pN").textContent=p.people==null?"–":p.people;
+  $("pR").textContent=p.people_range&&p.people>0?(p.people_range[0]===p.people_range[1]?"most likely "+p.people_range[0]:"plausible range "+p.people_range[0]+"–"+p.people_range[1]):p.people===0?"nobody detected":" ";
+  crowd(p);ribbon(p);counts(p);
+  const zp=p.zone_probs&&Object.keys(p.zone_probs).length?p.zone_probs:p.probs;
+  hbars($("probs"),Object.entries(zp).sort((a,b)=>b[1]-a[1]),Object.keys(p.probs).length&&p.zones_stale?"":"");
+  if(!Object.keys(p.probs).length)$("probs").textContent="No prediction yet.";
+  $("nodes").replaceChildren(...S.nodes.map((n,i)=>{const d=h("div",{class:"row",style:"margin:8px 0;justify-content:space-between"}),l=h("div");
+    l.append(h("span",{class:"dot"+(n.ok?" ok":"")}),document.createTextNode(" Node "+(i+1)+(n.connected?"":n.present===false?" · unplugged":" · offline")));
+    d.append(l,h("span",{class:"tx2"},(n.rssi==null?"–":n.rssi+" dBm")+" · "+n.n+" pkt/s · "+(n.ok?"good":n.held?"gap, holding last value":"poor")));const w=h("div");w.append(d,linkLine(n));return w}));
+  const labels=hs.map(x=>x.t);
+  lineChart($("cOcc"),{labels,series:[{name:"P(occupied)",color:C1,values:hs.map(x=>x.occ==null?null:x.occ*100)}],yMin:0,yMax:100,fmt:v=>Math.round(v)+"",tipFmt:v=>v.toFixed(0)+" %",shade:hs.map(x=>x.state==="OCCUPIED"),ref:{value:50,label:"50 %"},area:true,title:"Probability occupied"});
+  const pm=Math.max(0,...hs.map(x=>x.people||0));
+  lineChart($("cPpl"),{labels,series:[{name:"People (est.)",color:C1,values:hs.map(x=>x.people)}],yMin:0,yMax:Math.max(4,Math.ceil(pm/4)*4),fmt:v=>v.toFixed(0),tipFmt:v=>v.toFixed(1),area:true,title:"Estimated people"});
+}
+let smBusy=0;
+$("smSel").onchange=async e=>{smBusy=Date.now();await fetch("/api/smoothing",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({seconds:+e.target.value})})};
+$("fixBtn").onclick=async()=>{const r=await (await fetch("/api/correct",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({people:+$("fixN").value,seconds:+$("fixS").value})})).json();
+  $("fixMsg").textContent=r.ok?"saved "+r.seconds+" s as “"+pretty(r.label)+"”":r.error;sums()};
+async function sums(){try{const c=await (await fetch("/api/corrections")).json(),e=Object.entries(c.by_people);
+  $("fixSum").textContent=e.length?"Corrections saved so far: "+e.map(([p,n])=>n+" s with "+p+" "+(p==1?"person":"people")).join(" · "):"No corrections saved yet."}catch(e){}}
+sums();zones();setInterval(zones,4000);
+bindSlaveCount();live();setInterval(live,1000);window.addEventListener("rz-redraw",redraw);window.addEventListener("resize",redraw);
+</script></body></html>

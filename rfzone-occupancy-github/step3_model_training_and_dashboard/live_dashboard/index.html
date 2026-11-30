@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Occupancy Dashboard</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--card:#f6f7f9;--line:#ddd}
+@media(prefers-color-scheme:dark){:root{--bg:#14161a;--fg:#eee;--mut:#9aa;--card:#1d2026;--line:#333}}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px system-ui,sans-serif;padding:16px;max-width:900px;margin:auto}
+h1{font-size:20px;margin:0 0 4px}.mut{color:var(--mut);font-size:13px}
+#label{font-size:44px;font-weight:700;margin:14px 0;padding:18px;border-radius:12px;background:var(--card);text-align:center}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:12px}
+.card{background:var(--card);border-radius:10px;padding:10px}.card b{display:block;font-size:22px}.card span{color:var(--mut);font-size:12px}
+.bar{display:flex;align-items:center;gap:8px;margin:4px 0}.bar i{display:block;height:14px;background:#2563eb;border-radius:4px}
+.bar span{width:90px}canvas{width:100%;height:200px;background:var(--card);border-radius:10px}
+#err{color:#dc2626}
+</style></head><body>
+<h1>Occupancy dashboard</h1><div class="mut" id="sub">connecting...</div>
+<div id="label">-</div>
+<div class="grid">
+<div class="card"><b id="rssi">-</b><span>RSSI dBm</span></div>
+<div class="card"><b id="csi">-</b><span>CSI mean amplitude</span></div>
+<div class="card"><b id="var">-</b><span>CSI motion variance</span></div>
+<div class="card"><b id="pk">-</b><span>packets in last second</span></div></div>
+<h3>Model confidence</h3><div id="probs"></div>
+<h3>Last 5 minutes</h3><canvas id="cv" width="860" height="200"></canvas>
+<div class="mut">blue RSSI, green CSI mean, red CSI variance (each autoscaled)</div><div id="err"></div>
+<script>
+const $=i=>document.getElementById(i);
+async function tick(){
+  try{
+    const s=await (await fetch("/api/state")).json();
+    $("sub").textContent=(s.demo?"DEMO data · ":"")+(s.connected?"ESP32 connected":"ESP32 not connected")+(s.model?" · model loaded":" · no model");
+    $("label").textContent=s.label;$("err").textContent=s.error||"";
+    $("rssi").textContent=s.rssi??"-";$("csi").textContent=s.csi_mean??"-";$("var").textContent=s.csi_var??"-";$("pk").textContent=s.pkts;
+    $("probs").innerHTML=Object.entries(s.probs).map(([k,v])=>`<div class="bar"><span>${k}</span><i style="width:${v*60}%"></i>${(v*100).toFixed(0)}%</div>`).join("");
+    draw(s.history);
+  }catch(e){$("sub").textContent="server not reachable"}
+}
+function draw(h){const c=$("cv"),g=c.getContext("2d");g.clearRect(0,0,c.width,c.height);
+  [["rssi","#2563eb"],["csi","#16a34a"],["var","#dc2626"]].forEach(([k,col])=>{
+    const v=h.map(x=>x[k]);if(v.length<2)return;const mn=Math.min(...v),mx=Math.max(...v),rg=(mx-mn)||1;
+    g.beginPath();g.strokeStyle=col;g.lineWidth=2;
+    v.forEach((y,i)=>{const X=i/(v.length-1)*c.width,Y=c.height-10-(y-mn)/rg*(c.height-20);i?g.lineTo(X,Y):g.moveTo(X,Y)});g.stroke()})}
+tick();setInterval(tick,1000);
+</script></body></html>

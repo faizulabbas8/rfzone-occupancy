@@ -1,0 +1,32 @@
+menu "RF-Zone node"
+
+    config RZ_NODE_ID
+        int "Node ID (must match config/rooms.yaml)"
+        default 1
+        range 1 255
+
+    config RZ_WIFI_SSID
+        string "Access point SSID"
+        default "rfzone-ap"
+
+    config RZ_WIFI_PASSWORD
+        string "Access point password (empty = open network)"
+        default ""
+
+    config RZ_GATEWAY_HOST
+        string "Gateway (laptop/server) IP address"
+        default "192.168.1.100"
+
+    config RZ_GATEWAY_PORT
+        int "Gateway UDP port"
+        default 5005
+
+    config RZ_PING_HZ
+        int "CSI probe rate in Hz (ICMP echo to the AP)"
+        default 50
+        range 5 200
+        help
+          Every echo reply from the AP yields one CSI sample.
+          Must equal signal.expected_pps in config/rooms.yaml.
+
+endmenu
